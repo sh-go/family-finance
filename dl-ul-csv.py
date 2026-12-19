@@ -26,8 +26,11 @@ from selenium.webdriver.support.ui import WebDriverWait
 import settings
 
 #### 家計簿csvのダウンロード ####
-# 家計簿の年月を指定
-year, month = map(int, input().split())
+# 家計簿の年月を指定（3つ目にグループ名を書くと、そのグループのcsvをお小遣いシートへ入れる）
+# 例: "2026 12" → 家計（今まで通り）/ "2026 12 ホーム" → ホームグループをお小遣い_2026の「明細」へ
+_args = input().split()
+year, month = int(_args[0]), int(_args[1])
+GROUP_NAME = _args[2] if len(_args) > 2 else None
 EMAIL = settings.MFEMAIL
 PASSWORD = settings.MFPASSWORD
 TWO_STEP_AUTHENTICATION_CODE = settings.TWO_STEP_AUTHENTICATION_CODE
@@ -109,7 +112,12 @@ sleep(3)
 
 # グループの選択
 print(">>>> select the group...")
-elem_group = browser.find_element(By.XPATH, "//*[@id=\"group_id_hash\"]/option[2]")
+if GROUP_NAME:
+    elem_group = browser.find_element(
+        By.XPATH, f"//*[@id=\"group_id_hash\"]/option[normalize-space()='{GROUP_NAME}']"
+    )
+else:
+    elem_group = browser.find_element(By.XPATH, "//*[@id=\"group_id_hash\"]/option[2]")
 elem_group.click()
 sleep(3)
 
@@ -250,16 +258,39 @@ scope = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis
 credentials = ServiceAccountCredentials.from_json_keyfile_name("./credentials.json", scope)
 gc = gspread.authorize(credentials)
 
-spreadsheet_name = f"家計簿_{year}"
-spreadsheet = with_retry(gc.open, spreadsheet_name)
-worksheet = with_retry(spreadsheet.worksheet, f"{month}月")
-
-with_retry(spreadsheet.values_clear, f"{month}月!Q1:Z200")
 csv_list = list(csv.reader(open(csv_file_name, encoding="shift_jis")))
 
 # csv.readerで読み込んだものは全て文字列となるため、金額部分のみint型に変更
 for row in csv_list[1:]:
     row[3] = int(row[3])
 
-with_retry(worksheet.update, "Q1:Z200", csv_list)
+if GROUP_NAME is None:
+    spreadsheet_name = f"家計簿_{year}"
+    spreadsheet = with_retry(gc.open, spreadsheet_name)
+    worksheet = with_retry(spreadsheet.worksheet, f"{month}月")
+
+    with_retry(spreadsheet.values_clear, f"{month}月!Q1:Z200")
+    with_retry(worksheet.update, "Q1:Z200", csv_list)
+else:
+    # お小遣いシートは1年分を「明細」タブ1枚に持つ。その月の行だけ入れ替える
+    spreadsheet = with_retry(gc.open, f"お小遣い_{year}")
+    worksheet = with_retry(spreadsheet.worksheet, "明細")
+    header, new_rows = csv_list[0], csv_list[1:]
+    month_prefix = f"{year}/{month:02d}/"
+
+    def _in_month(row):
+        return len(row) > 1 and str(row[1]).replace("-", "/").startswith(month_prefix)
+
+    current = with_retry(worksheet.get_all_values)
+    kept = [r for r in current[1:] if any(c.strip() for c in r) and not _in_month(r)]
+    for r in kept:
+        try:
+            r[3] = int(str(r[3]).replace(",", ""))
+        except (ValueError, IndexError):
+            pass
+    rows = kept + new_rows
+    rows.sort(key=lambda r: str(r[1]).replace("-", "/"), reverse=True)
+    with_retry(worksheet.batch_clear, ["A1:J3000"])
+    with_retry(worksheet.update, "A1", [header] + rows)
+
 os.remove(f"{csv_file_name}")

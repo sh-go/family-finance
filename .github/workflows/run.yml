@@ -3,6 +3,7 @@ name: All Update or Send Image
 on:
   schedule:
     - cron: '37 20 * * *' # JST 5:37 AM
+    - cron: '7 21 * * *' # JST 6:07 AM お小遣い（ホームグループ）の取り込み
   workflow_dispatch:
     inputs:
       year:
@@ -32,7 +33,7 @@ on:
 
 jobs:
   all_update:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' && github.event.schedule == '37 20 * * *'
     name: All Update
     runs-on: ubuntu-latest
     steps:
@@ -76,6 +77,66 @@ jobs:
       - name: all update
         run: |
           docker compose exec -T web bash -c "python mf-all-update.py"
+
+  okozukai:
+    if: github.event_name == 'schedule' && github.event.schedule == '7 21 * * *'
+    name: Okozukai Update
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: create json
+        id: create-json
+        uses: jsdaniell/create-json@v1.2.3
+        with:
+          name: 'credentials.json'
+          json: ${{ secrets.CREDENTIALS_JSON }}
+
+      - name: generate .env
+        run: chmod +x set-up-env.sh && sh set-up-env.sh
+        env:
+          DISCODE_BOT_TOKEN_FAMILYFINANCE: ${{ secrets.DISCODE_BOT_TOKEN_FAMILYFINANCE }}
+          MFEMAIL: ${{ secrets.MFEMAIL }}
+          MFPASSWORD: ${{ secrets.MFPASSWORD }}
+          TWO_STEP_AUTHENTICATION_CODE: ${{ secrets.TWO_STEP_AUTHENTICATION_CODE }}
+
+      - name: create UID & GID
+        run: |
+          echo "UID=$(id -u)" >> $GITHUB_ENV
+          echo "GID=$(id -g)" >> $GITHUB_ENV
+          echo "USERNAME=user" >> $GITHUB_ENV
+          echo "GROUPNAME=user" >> $GITHUB_ENV
+
+      - name: activate buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: setting build-push-action
+        uses: docker/build-push-action@v7
+        with:
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            UID=${{ env.UID }}
+            GID=${{ env.GID }}
+            USERNAME=${{ env.USERNAME }}
+            GROUPNAME=${{ env.GROUPNAME }}
+
+      - name: docker compose build & run
+        run: |
+          docker compose build --build-arg UID=${{ env.UID }} --build-arg GID=${{ env.GID }} --build-arg USERNAME=${{ env.USERNAME }} --build-arg GROUPNAME=${{ env.GROUPNAME }}
+          docker compose up -d
+
+      - name: download-upload okozukai csv
+        run: |
+          Y=$(TZ=Asia/Tokyo date +%Y); M=$(TZ=Asia/Tokyo date +%-m); D=$(TZ=Asia/Tokyo date +%-d)
+          docker compose exec -T web bash -c "echo $Y $M ホーム | python dl-ul-csv.py"
+          # 月初の数日は、前の月に遅れて届いた明細も取り直す
+          if [ "$D" -le 5 ]; then
+            PY=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%Y)
+            PM=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%-m)
+            docker compose exec -T web bash -c "echo $PY $PM ホーム | python dl-ul-csv.py"
+          fi
 
   update_csv_and_send_image:
     if: github.event_name == 'workflow_dispatch'
