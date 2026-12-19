@@ -130,13 +130,16 @@ jobs:
       - name: download-upload okozukai csv
         run: |
           Y=$(TZ=Asia/Tokyo date +%Y); M=$(TZ=Asia/Tokyo date +%-m); D=$(TZ=Asia/Tokyo date +%-d)
-          docker compose exec -T web bash -c "echo $Y $M ホーム | python dl-ul-csv.py"
+          status=0
+          # 今月の明細がまだ無くて失敗しても、前の月の取り直しは続ける
+          docker compose exec -T web bash -c "echo $Y $M ホーム | python dl-ul-csv.py" || status=1
           # 月初の数日は、前の月に遅れて届いた明細も取り直す
           if [ "$D" -le 5 ]; then
             PY=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%Y)
             PM=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%-m)
-            docker compose exec -T web bash -c "echo $PY $PM ホーム | python dl-ul-csv.py"
+            docker compose exec -T web bash -c "echo $PY $PM ホーム | python dl-ul-csv.py" || status=1
           fi
+          exit $status
 
   update_csv_and_send_image:
     if: github.event_name == 'workflow_dispatch'

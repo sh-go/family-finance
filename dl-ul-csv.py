@@ -290,7 +290,11 @@ else:
             pass
     rows = kept + new_rows
     rows.sort(key=lambda r: str(r[1]).replace("-", "/"), reverse=True)
-    with_retry(worksheet.batch_clear, ["A1:J3000"])
+    # 書き込む前に行数が足りるか確かめ、足りなければ先に広げる（消してから書けないと履歴が消えるため）
+    needed = len(rows) + 1
+    if worksheet.row_count < needed:
+        with_retry(worksheet.resize, rows=needed + 100)
+    with_retry(worksheet.batch_clear, [f"A2:J{max(worksheet.row_count, needed)}"])
     with_retry(worksheet.update, "A1", [header] + rows)
 
 os.remove(f"{csv_file_name}")
