@@ -30,6 +30,14 @@ on:
           - '10'
           - '11'
           - '12'
+      group:
+        description: 'グループ（家計＝家計簿に取り込んで画像を送る／ホーム＝お小遣い_年に取り込む）'
+        required: True
+        default: '家計'
+        type: choice
+        options:
+          - '家計'
+          - 'ホーム'
 
 jobs:
   all_update:
@@ -191,8 +199,14 @@ jobs:
           docker compose up -d
 
       - name: download-upload csv
+        if: inputs.group != 'ホーム'
         run: |
           docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} | python dl-ul-csv.py"
+
+      - name: download-upload okozukai csv
+        if: inputs.group == 'ホーム'
+        run: |
+          docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} ホーム | python dl-ul-csv.py"
 
       - name: upload debug artifacts
         if: failure()
@@ -203,5 +217,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: Send image on discode
+        if: inputs.group != 'ホーム'
         run: |
           docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} | python family-finance.py"
