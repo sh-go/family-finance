@@ -258,7 +258,7 @@ scope = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis
 credentials = ServiceAccountCredentials.from_json_keyfile_name("./credentials.json", scope)
 gc = gspread.authorize(credentials)
 
-csv_list = list(csv.reader(open(csv_file_name, encoding="shift_jis")))
+csv_list = list(csv.reader(open(csv_file_name, encoding="cp932")))
 
 # csv.readerで読み込んだものは全て文字列となるため、金額部分のみint型に変更
 for row in csv_list[1:]:
