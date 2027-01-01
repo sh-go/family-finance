@@ -25,6 +25,9 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 import settings
 
+# その月の明細がまだ無いときの終了コード（run.ymlでほかの失敗と分けて扱う）
+NO_DATA_EXIT_CODE = 3
+
 #### 家計簿csvのダウンロード ####
 # 家計簿の年月を指定（3つ目にグループ名を書くと、そのグループのcsvをお小遣いシートへ入れる）
 # 例: "2026 12" → 家計（今まで通り）/ "2026 12 ホーム" → ホームグループをお小遣い_2026の「明細」へ
@@ -205,10 +208,14 @@ try:
         EC.element_to_be_clickable((By.CSS_SELECTOR, "#js-dl-area .dropdown-toggle"))
     )
 except TimeoutException:
-    raise RuntimeError(
-        f"download button is not available for {expected_period} "
+    # その月の明細がまだ1件も無いと、ダウンロードのボタンが出ない。
+    # ほかの失敗と見分けられるよう、終了コード3で終える（毎朝の実行で使う）
+    print(
+        f">>>> download button is not available for {expected_period} "
         "(the selected month may have no data)"
     )
+    browser.quit()
+    sys.exit(NO_DATA_EXIT_CODE)
 _click(elem_download_dropdown)
 
 elem_dlcsv = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "#js-csv-dl a")))
