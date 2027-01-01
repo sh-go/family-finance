@@ -141,7 +141,15 @@ jobs:
           Y=$(TZ=Asia/Tokyo date +%Y); M=$(TZ=Asia/Tokyo date +%-m); D=$(TZ=Asia/Tokyo date +%-d)
           status=0
           # 今月の明細がまだ無くて失敗しても、前の月の取り直しは続ける
-          docker compose exec -T web bash -c "echo $Y $M ホーム | python dl-ul-csv.py" || status=1
+          # 月の初めの7日間は、今月の明細がまだ無い（終了コード3）のを失敗にしない
+          docker compose exec -T web bash -c "echo $Y $M ホーム | python dl-ul-csv.py" || {
+            code=$?
+            if [ "$code" -eq 3 ] && [ "$D" -le 7 ]; then
+              echo "::notice::$Y年$M月の明細はまだありません（月の初めなので失敗にしません）"
+            else
+              status=1
+            fi
+          }
           # 月初の数日は、前の月に遅れて届いた明細も取り直す
           if [ "$D" -le 5 ]; then
             PY=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%Y)
