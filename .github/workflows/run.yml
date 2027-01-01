@@ -7,12 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       year:
-        description: '年'
+        description: '年（日本時間の今日から見て。1月に12月分を取り直すときは「去年」）'
         required: True
+        default: '今年'
         type: choice
         options:
-          - '2026'
-          - '2025'
+          - '今年'
+          - '去年'
       month:
         description: '月'
         required: True
@@ -156,6 +157,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: 年を決める（今年／去年を日本時間で）
+        id: target
+        env:
+          YEAR_CHOICE: ${{ inputs.year }}
+          MONTH: ${{ inputs.month }}
+        run: |
+          THIS_YEAR=$(TZ=Asia/Tokyo date +%Y); THIS_MONTH=$(TZ=Asia/Tokyo date +%-m)
+          case "$YEAR_CHOICE" in
+            今年) YEAR=$THIS_YEAR ;;
+            去年) YEAR=$((THIS_YEAR - 1)) ;;
+            *) echo "::error::年は「今年」か「去年」を選んでください"; exit 1 ;;
+          esac
+          # 1月に「今年」の12月を選ぶような間違いは、マネーフォワードを開く前に止める
+          if [ "$YEAR" -eq "$THIS_YEAR" ] && [ "$MONTH" -gt "$THIS_MONTH" ]; then
+            echo "::error::${YEAR}年${MONTH}月はまだ来ていません。前の年の分なら「去年」を選んでください"; exit 1
+          fi
+          echo "year=$YEAR" >> "$GITHUB_OUTPUT"
+          echo "::notice::${YEAR}年${MONTH}月を取り込みます"
+
       - name: create json
         id: create-json
         uses: jsdaniell/create-json@v1.2.3
@@ -201,12 +221,12 @@ jobs:
       - name: download-upload csv
         if: inputs.group != 'ホーム'
         run: |
-          docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} | python dl-ul-csv.py"
+          docker compose exec -T web bash -c "echo ${{ steps.target.outputs.year }} ${{ inputs.month }} | python dl-ul-csv.py"
 
       - name: download-upload okozukai csv
         if: inputs.group == 'ホーム'
         run: |
-          docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} ホーム | python dl-ul-csv.py"
+          docker compose exec -T web bash -c "echo ${{ steps.target.outputs.year }} ${{ inputs.month }} ホーム | python dl-ul-csv.py"
 
       - name: upload debug artifacts
         if: failure()
@@ -219,4 +239,4 @@ jobs:
       - name: Send image on discode
         if: inputs.group != 'ホーム'
         run: |
-          docker compose exec -T web bash -c "echo ${{ inputs.year }} ${{ inputs.month }} | python family-finance.py"
+          docker compose exec -T web bash -c "echo ${{ steps.target.outputs.year }} ${{ inputs.month }} | python family-finance.py"
